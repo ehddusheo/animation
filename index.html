@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Meeting Strategy - Reasoning Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0f;
+    color: #00ff88;
+    font-family: 'Courier New', 'Consolas', monospace;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow: hidden;
+    height: 100vh;
+  }
+
+  .container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 40px 1fr 1fr;
+    gap: 2px;
+    height: 100vh;
+    background: #1a1a2e;
+  }
+
+  .top-bar {
+    grid-column: 1 / -1;
+    background: #0d0d1a;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    border-bottom: 1px solid #1a1a3e;
+  }
+
+  .top-bar .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .dot.red { background: #ff5f56; }
+  .dot.yellow { background: #ffbd2e; }
+  .dot.green { background: #27c93f; }
+
+  .top-bar .title {
+    color: #666;
+    font-size: 12px;
+    margin-left: 12px;
+  }
+
+  .status-badge {
+    margin-left: auto;
+    background: #00ff8822;
+    color: #00ff88;
+    padding: 2px 10px;
+    border-radius: 10px;
+    font-size: 11px;
+    animation: pulse-badge 1.5s infinite;
+  }
+
+  @keyframes pulse-badge {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  .panel {
+    background: #0d0d1a;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .panel-header {
+    background: #111128;
+    padding: 6px 14px;
+    font-size: 11px;
+    color: #5566aa;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    border-bottom: 1px solid #1a1a3e;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-header .icon { font-size: 13px; }
+
+  .panel-content {
+    padding: 12px 14px;
+    overflow: hidden;
+    height: calc(100% - 32px);
+    position: relative;
+  }
+
+  .line {
+    opacity: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 12.5px;
+    min-height: 18px;
+  }
+
+  .line.visible {
+    opacity: 1;
+    animation: fadeIn 0.05s ease-in;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .comment { color: #4a5568; }
+  .keyword { color: #c792ea; }
+  .string { color: #c3e88d; }
+  .url { color: #82aaff; }
+  .func { color: #ffcb6b; }
+  .var { color: #f78c6c; }
+  .dim { color: #3a4560; }
+  .success { color: #00ff88; }
+  .warning { color: #ffbd2e; }
+  .error { color: #ff5f56; }
+  .highlight { color: #fff; background: #00ff8815; padding: 1px 4px; border-radius: 2px; }
+  .data { color: #89ddff; }
+  .reasoning { color: #ffd700; }
+  .email-text { color: #e0e0e0; }
+  .bracket { color: #89ddff; }
+  .number { color: #f78c6c; }
+
+  .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 14px;
+    background: #00ff88;
+    animation: blink 0.8s infinite;
+    vertical-align: middle;
+    margin-left: 2px;
+  }
+
+  @keyframes blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+
+  .progress-bar {
+    height: 2px;
+    background: #1a1a3e;
+    margin: 4px 0;
+    border-radius: 1px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #00ff88, #00aaff);
+    width: 0%;
+    transition: width 0.3s ease;
+  }
+
+  .scroll-container {
+    position: absolute;
+    bottom: 12px;
+    left: 14px;
+    right: 14px;
+    top: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  /* Phase indicator */
+  .phase-indicator {
+    position: fixed;
+    top: 50px;
+    right: 20px;
+    z-index: 100;
+    text-align: right;
+  }
+
+  .phase-step {
+    padding: 4px 12px;
+    font-size: 11px;
+    color: #3a4560;
+    border-right: 2px solid #1a1a3e;
+    margin-bottom: 4px;
+    transition: all 0.3s ease;
+  }
+
+  .phase-step.active {
+    color: #00ff88;
+    border-right-color: #00ff88;
+  }
+
+  .phase-step.done {
+    color: #4a5568;
+    border-right-color: #4a5568;
+  }
+
+  /* Scanline effect */
+  .scanline {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+    z-index: 999;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0, 0, 0, 0.03) 2px,
+      rgba(0, 0, 0, 0.03) 4px
+    );
+  }
+
+  /* Restart button */
+  .restart-btn {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 1000;
+    background: #00ff8822;
+    color: #00ff88;
+    border: 1px solid #00ff8844;
+    padding: 8px 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.5s;
+  }
+
+  .restart-btn.show { opacity: 1; }
+  .restart-btn:hover { background: #00ff8844; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="top-bar">
+    <div class="dot red"></div>
+    <div class="dot yellow"></div>
+    <div class="dot green"></div>
+    <span class="title">ai-outreach-engine v2.4.1 &mdash; reasoning pipeline</span>
+    <span class="status-badge" id="statusBadge">INITIALIZING</span>
+  </div>
+
+  <!-- Panel 1: Data Collection -->
+  <div class="panel" id="panel1">
+    <div class="panel-header"><span class="icon">></span> DATA COLLECTION</div>
+    <div class="panel-content"><div class="scroll-container" id="scroll1"></div></div>
+  </div>
+
+  <!-- Panel 2: AI Reasoning -->
+  <div class="panel" id="panel2">
+    <div class="panel-header"><span class="icon">*</span> AI REASONING</div>
+    <div class="panel-content"><div class="scroll-container" id="scroll2"></div></div>
+  </div>
+
+  <!-- Panel 3: SNS Analysis -->
+  <div class="panel" id="panel3">
+    <div class="panel-header"><span class="icon">#</span> SNS / NEWS ANALYSIS</div>
+    <div class="panel-content"><div class="scroll-container" id="scroll3"></div></div>
+  </div>
+
+  <!-- Panel 4: Email Generation -->
+  <div class="panel" id="panel4">
+    <div class="panel-header"><span class="icon">@</span> EMAIL GENERATION</div>
+    <div class="panel-content"><div class="scroll-container" id="scroll4"></div></div>
+  </div>
+</div>
+
+<div class="phase-indicator">
+  <div class="phase-step" id="phase1">01 TARGET SCAN</div>
+  <div class="phase-step" id="phase2">02 WEB CRAWL</div>
+  <div class="phase-step" id="phase3">03 SNS INTEL</div>
+  <div class="phase-step" id="phase4">04 AI REASON</div>
+  <div class="phase-step" id="phase5">05 EMAIL GEN</div>
+</div>
+
+<div class="scanline"></div>
+<button class="restart-btn" id="restartBtn" onclick="location.reload()">[ RESTART ]</button>
+
+<script>
+const panels = {
+  1: document.getElementById('scroll1'),
+  2: document.getElementById('scroll2'),
+  3: document.getElementById('scroll3'),
+  4: document.getElementById('scroll4'),
+};
+
+const maxLines = 60;
+
+function addLine(panelId, html, delay) {
+  return new Promise(resolve => {
+    setTimeout(() => {
+      const panel = panels[panelId];
+      const line = document.createElement('div');
+      line.className = 'line visible';
+      line.innerHTML = html;
+      panel.appendChild(line);
+
+      // Keep panel scrollable by removing old lines
+      while (panel.children.length > maxLines) {
+        panel.removeChild(panel.firstChild);
+      }
+      resolve();
+    }, delay);
+  });
+}
+
+function setPhase(n) {
+  for (let i = 1; i <= 5; i++) {
+    const el = document.getElementById('phase' + i);
+    if (i < n) el.className = 'phase-step done';
+    else if (i === n) el.className = 'phase-step active';
+    else el.className = 'phase-step';
+  }
+}
+
+function setStatus(text) {
+  document.getElementById('statusBadge').textContent = text;
+}
+
+async function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+// ============================================================
+//  SEQUENCE DATA
+// ============================================================
+
+const companyTargets = [
+  { name: "넥스트플로우", domain: "nextflow.kr", ceo: "김상현", industry: "물류 자동화" },
+  { name: "블루밍AI", domain: "blooming-ai.com", ceo: "이지현", industry: "헬스케어 AI" },
+  { name: "파이브스타즈", domain: "fivestars.co.kr", ceo: "박준호", industry: "F&B 프랜차이즈" },
+];
+
+async function runPhase1() {
+  setPhase(1);
+  setStatus('SCANNING TARGETS');
+
+  const lines1 = [
+    '<span class="comment">// initializing outreach pipeline...</span>',
+    '<span class="keyword">import</span> { <span class="func">CrawlerEngine</span>, <span class="func">SNSAnalyzer</span>, <span class="func">AIReasoner</span> } <span class="keyword">from</span> <span class="string">\'@ai-sales/core\'</span>',
+    '<span class="keyword">import</span> { <span class="func">EmailComposer</span> } <span class="keyword">from</span> <span class="string">\'@ai-sales/outreach\'</span>',
+    '',
+    '<span class="keyword">const</span> <span class="var">targets</span> = <span class="keyword">await</span> <span class="func">loadTargetList</span>(<span class="string">\'segment_ceo_2026_q1.csv\'</span>)',
+    '<span class="dim">-- loaded 847 CEO profiles from CRM</span>',
+    '<span class="dim">-- filtering by industry relevance score > 0.72</span>',
+    '<span class="dim">-- 312 targets matched criteria</span>',
+    '',
+    '<span class="success">>>> Starting sequential processing...</span>',
+  ];
+
+  let d = 0;
+  for (const line of lines1) {
+    await addLine(1, line, 80);
+    d += 80;
+  }
+}
+
+async function runPhase2(company) {
+  setPhase(2);
+  setStatus('CRAWLING: ' + company.domain);
+
+  const crawlLines = [
+    '',
+    `<span class="success">======= TARGET: ${company.name} (${company.ceo} 대표) =======</span>`,
+    `<span class="keyword">await</span> <span class="func">crawler.scan</span>(<span class="string">'https://${company.domain}'</span>)`,
+    `<span class="dim">GET https://${company.domain}/</span> <span class="success">200</span> <span class="dim">142ms</span>`,
+    `<span class="dim">GET https://${company.domain}/about</span> <span class="success">200</span> <span class="dim">89ms</span>`,
+    `<span class="dim">GET https://${company.domain}/services</span> <span class="success">200</span> <span class="dim">103ms</span>`,
+    `<span class="dim">GET https://${company.domain}/news</span> <span class="success">200</span> <span class="dim">97ms</span>`,
+    `<span class="dim">GET https://${company.domain}/careers</span> <span class="success">200</span> <span class="dim">112ms</span>`,
+    `<span class="dim">GET https://${company.domain}/blog/latest</span> <span class="success">200</span> <span class="dim">156ms</span>`,
+    `<span class="dim">-- sitemap: 34 pages indexed</span>`,
+    `<span class="dim">-- extracting structured data...</span>`,
+    '',
+    `<span class="data">company.name</span> = <span class="string">"${company.name}"</span>`,
+    `<span class="data">company.ceo</span> = <span class="string">"${company.ceo}"</span>`,
+    `<span class="data">company.industry</span> = <span class="string">"${company.industry}"</span>`,
+    `<span class="data">company.employee_count</span> = <span class="number">${Math.floor(Math.random() * 200 + 30)}</span>`,
+    `<span class="data">company.founded</span> = <span class="number">${2015 + Math.floor(Math.random() * 8)}</span>`,
+    `<span class="data">company.recent_news</span> = <span class="string">"시리즈B 투자 유치 완료"</span>`,
+    `<span class="data">company.tech_stack</span> = [<span class="string">"React"</span>, <span class="string">"Python"</span>, <span class="string">"AWS"</span>]`,
+    `<span class="data">company.hiring</span> = <span class="keyword">true</span> <span class="dim">// 채용중 = 성장중</span>`,
+    `<span class="data">company.pain_points</span> = [<span class="string">"스케일링"</span>, <span class="string">"자동화"</span>, <span class="string">"고객확보"</span>]`,
+  ];
+
+  for (const line of crawlLines) {
+    await addLine(1, line, 60);
+  }
+}
+
+async function runPhase3(company) {
+  setPhase(3);
+  setStatus('SNS ANALYSIS: ' + company.ceo);
+
+  const snsLines = [
+    '',
+    `<span class="func">snsAnalyzer</span>.<span class="func">scan</span>(<span class="string">"${company.ceo}"</span>, <span class="string">"${company.name}"</span>)`,
+    '',
+    '<span class="dim">-- LinkedIn scanning...</span>',
+    `<span class="data">linkedin.headline</span> = <span class="string">"CEO & Founder @ ${company.name} | ${company.industry}"</span>`,
+    `<span class="data">linkedin.connections</span> = <span class="number">${Math.floor(Math.random() * 3000 + 500)}</span>`,
+    `<span class="data">linkedin.recent_post</span> = <span class="string">"우리 팀이 ${company.industry} 분야에서 새로운 도전을 시작합니다"</span>`,
+    `<span class="data">linkedin.post_date</span> = <span class="string">"2026-03-${10 + Math.floor(Math.random() * 17)}"</span>`,
+    '',
+    '<span class="dim">-- Twitter/X scanning...</span>',
+    `<span class="data">twitter.followers</span> = <span class="number">${Math.floor(Math.random() * 5000 + 200)}</span>`,
+    `<span class="data">twitter.recent_topic</span> = <span class="string">"AI 도입으로 업무 효율 3배 향상 경험담"</span>`,
+    `<span class="data">twitter.sentiment</span> = <span class="success">"positive"</span> <span class="dim">(0.87)</span>`,
+    '',
+    '<span class="dim">-- 뉴스 기사 scanning...</span>',
+    `<span class="data">news[0]</span> = <span class="string">"${company.name}, ${company.industry} 혁신으로 업계 주목"</span>`,
+    `<span class="data">news[1]</span> = <span class="string">"${company.ceo} 대표 '올해 해외 진출 본격화'"</span>`,
+    `<span class="data">news[2]</span> = <span class="string">"${company.name} 시리즈B 150억 투자 유치"</span>`,
+    '',
+    `<span class="dim">-- 블로그/인터뷰 scanning...</span>`,
+    `<span class="data">interview.quote</span> = <span class="string">"저희가 가장 고민하는 건 고객 확보 비용입니다"</span>`,
+    `<span class="data">interview.priority</span> = <span class="string">"고객 미팅 확보 & 세일즈 파이프라인"</span>`,
+    '',
+    `<span class="success">-- SNS 분석 완료: 신뢰도 92.4%</span>`,
+  ];
+
+  for (const line of snsLines) {
+    await addLine(3, line, 55);
+  }
+}
+
+async function runPhase4(company) {
+  setPhase(4);
+  setStatus('AI REASONING');
+
+  const reasonLines = [
+    '',
+    '<span class="reasoning">====== AI REASONING ENGINE ======</span>',
+    '<span class="dim">model: gpt-reasoning-v4 | temperature: 0.3</span>',
+    '',
+    '<span class="reasoning">[STEP 1] 회사 상황 분석</span>',
+    `<span class="dim">  > ${company.name}은 ${company.industry} 분야의 성장기 스타트업</span>`,
+    '<span class="dim">  > 최근 시리즈B 투자 유치 → 공격적 성장 단계</span>',
+    '<span class="dim">  > 채용 진행중 → 인력 확충 = 매출 확대 의지</span>',
+    '',
+    '<span class="reasoning">[STEP 2] 대표 성향 분석</span>',
+    `<span class="dim">  > ${company.ceo} 대표는 기술 기반 의사결정자</span>`,
+    '<span class="dim">  > SNS에서 AI/자동화에 높은 관심 표현</span>',
+    '<span class="dim">  > 인터뷰에서 "고객 확보 비용" 언급 → 핵심 페인포인트</span>',
+    '',
+    '<span class="reasoning">[STEP 3] 연결고리 추론</span>',
+    '<span class="dim">  > PAIN: 고객 미팅 확보가 어렵다</span>',
+    '<span class="dim">  > CONTEXT: 투자 받음 → 빠른 성장 필요 → 미팅 수 중요</span>',
+    '<span class="dim">  > HOOK: "투자 유치 축하 + 성장 단계에서 미팅 확보 도움"</span>',
+    '',
+    '<span class="reasoning">[STEP 4] 이메일 전략 수립</span>',
+    '<span class="dim">  > tone: professional but warm (한국 비즈니스 문화)</span>',
+    '<span class="dim">  > opener: 최근 뉴스 언급으로 관심 표현</span>',
+    '<span class="dim">  > value_prop: 구체적 수치 포함</span>',
+    '<span class="dim">  > cta: 부담없는 15분 콜 제안</span>',
+    '',
+    `<span class="reasoning">[CONFIDENCE] <span class="success">0.94</span> — 높은 응답 확률 예측</span>`,
+    `<span class="reasoning">[SEND_PRIORITY] <span class="warning">HIGH</span></span>`,
+  ];
+
+  for (const line of reasonLines) {
+    await addLine(2, line, 70);
+  }
+}
+
+async function runPhase5(company) {
+  setPhase(5);
+  setStatus('GENERATING EMAIL');
+
+  const emailLines = [
+    '',
+    '<span class="func">emailComposer</span>.<span class="func">generate</span>(reasoning_output)',
+    '',
+    '<span class="dim">------- GENERATED EMAIL -------</span>',
+    '',
+    `<span class="email-text">To: <span class="url">${company.ceo.charAt(0).toLowerCase()}${company.ceo.length > 2 ? company.ceo.substring(company.ceo.length-2) : ''}@${company.domain}</span></span>`,
+    `<span class="email-text">Subject: ${company.ceo} 대표님, ${company.name} 시리즈B 축하드립니다</span>`,
+    '',
+    `<span class="email-text">${company.ceo} 대표님, 안녕하세요.</span>`,
+    '',
+    `<span class="email-text">${company.name}의 시리즈B 투자 유치 소식 진심으로</span>`,
+    '<span class="email-text">축하드립니다.</span>',
+    '',
+    `<span class="email-text">${company.industry} 분야에서 빠르게 성장하고 계신 만큼,</span>`,
+    '<span class="email-text">지금 단계에서 <span class="highlight">신규 고객 미팅 확보</span>가</span>',
+    '<span class="email-text">가장 중요하실 거라 생각합니다.</span>',
+    '',
+    '<span class="email-text">저희는 AI 기반으로 <span class="highlight">한 달에 30~50건의</span></span>',
+    '<span class="email-text"><span class="highlight">의사결정자 미팅</span>을 만들어드리고 있는데요,</span>',
+    `<span class="email-text">${company.industry} 업계 클라이언트분들도 많이 계십니다.</span>`,
+    '',
+    '<span class="email-text">혹시 다음 주에 15분 정도 간단히</span>',
+    '<span class="email-text">통화 가능하실까요?</span>',
+    '',
+    '<span class="email-text">감사합니다.</span>',
+    '<span class="dim">-------------------------------</span>',
+    '',
+    `<span class="success">-- 이메일 생성 완료 [${company.name}]</span>`,
+    `<span class="success">-- 개인화 점수: 94.2% | 스팸 점수: 0.3%</span>`,
+    `<span class="success">-- 예상 오픈율: 67% | 예상 응답률: 23%</span>`,
+  ];
+
+  for (const line of emailLines) {
+    await addLine(4, line, 50);
+  }
+}
+
+// ============================================================
+//  MAIN SEQUENCE
+// ============================================================
+
+async function main() {
+  await runPhase1();
+
+  for (let i = 0; i < companyTargets.length; i++) {
+    const company = companyTargets[i];
+
+    // Run crawl
+    await runPhase2(company);
+    await sleep(200);
+
+    // Run SNS + Reasoning in parallel (staggered)
+    const snsPromise = runPhase3(company);
+    await sleep(400);
+    const reasonPromise = runPhase4(company);
+    await Promise.all([snsPromise, reasonPromise]);
+    await sleep(200);
+
+    // Generate email
+    await runPhase5(company);
+    await sleep(300);
+
+    if (i < companyTargets.length - 1) {
+      await addLine(1, '', 100);
+      await addLine(1, '<span class="warning">>>> Moving to next target...</span>', 100);
+      // Clear panels 2,3,4 for next company
+      await sleep(400);
+      panels[2].innerHTML = '';
+      panels[3].innerHTML = '';
+      panels[4].innerHTML = '';
+    }
+  }
+
+  // Final summary
+  setStatus('COMPLETE');
+  setPhase(5);
+
+  await sleep(500);
+  await addLine(2, '', 100);
+  await addLine(2, '<span class="success">========== PIPELINE COMPLETE ==========</span>', 100);
+  await addLine(2, '<span class="success">  처리 완료: 3/3 targets</span>', 100);
+  await addLine(2, '<span class="success">  생성된 이메일: 3건</span>', 100);
+  await addLine(2, '<span class="success">  평균 개인화 점수: 93.1%</span>', 100);
+  await addLine(2, '<span class="success">  평균 예상 응답률: 21.7%</span>', 100);
+  await addLine(2, '<span class="success">=======================================</span>', 100);
+
+  document.getElementById('restartBtn').classList.add('show');
+}
+
+main();
+</script>
+</body>
+</html>
